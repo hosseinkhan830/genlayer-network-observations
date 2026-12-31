@@ -1,0 +1,45 @@
+name: Network observations
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: network-observations
+  cancel-in-progress: false
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: sinascorpion/genlayer-network-monitor
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: data
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - run: npm ci --omit=dev
+        working-directory: source
+      - run: |
+          mkdir -p monitor-data
+          cp ../data/history.json ../data/identities.json monitor-data/
+          node scripts/observe.js
+          node scripts/identities.js || echo 'Identity refresh failed; retaining previous cache.'
+          cp monitor-data/history.json monitor-data/identities.json ../data/
+        working-directory: source
+      - name: Save observation
+        working-directory: data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add history.json identities.json
+          git diff --cached --quiet || git commit -m 'Record network observation'
+          git push
